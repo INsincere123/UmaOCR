@@ -1,0 +1,11 @@
+{
+  "description": "Resources to collect for a future Windows distribution; not an EXE builder",
+  "required": [
+    "runtime/llama.cpp/cpu",
+    "runtime/llama.cpp/cuda",
+    "runtime/llama.cpp/licenses",
+    "runtime/llama.cpp/provenance.json",
+    "config/model-presets"
+  ],
+  "exclude": [".models/ollama", "data", "cache", ".downloads/llama.cpp", ".downloads/hy-mt2", "external GGUF files"]
+}

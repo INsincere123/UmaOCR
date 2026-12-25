@@ -1,0 +1,9 @@
+{
+  "provenance": "用户实际游戏裁剪图，按图片人工转写；包含标点，非历史 OCR 输出。dialogue-bamboo 的姓名栏被图片上边缘截断。",
+  "samples": [
+    {"id": "event", "image": "event.png", "expected": ["イベント、覗いてみませんか？", "期間限定…つまり今しか楽しめない", "だなんて、見逃せません♪"]},
+    {"id": "dialogue", "image": "dialogue.png", "expected": ["ヤエノムテキ", "以前、ある少女を救ったことがありまして、", "そのお礼の手紙を受け取ったのです。", "私がまるで、正義の味方のようだったそうで。"]},
+    {"id": "explanation", "image": "explanation.png", "expected": ["この項目をOFFにすることで「ストーリー」の視聴時や、育", "成オープニング、ムービーをスキップする時に確認メッセー", "ジが表示されないようになります。"]},
+    {"id": "dialogue-bamboo", "image": "dialogue-bamboo.png", "expected": ["バンブーメモリー", "毎日校内の見回り活動やってるンスけど、", "取り締まり対象はなかなか", "いなくならないっスね……。"]}
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "通用译中预设",
+  "profile": "generic",
+  "prompt_prefix": "将以下文本翻译为简体中文。只输出译文，保留数字、条件、否定和程度，不添加解释：\n\n",
+  "game_style": "《赛马娘 Pretty Derby》游戏本地化风格：对白自然，选项与说明简洁准确，使用指定术语，忠实保留原文含义，不添加原文没有的内容。\n",
+  "parameters": {
+    "num_ctx": 4096,
+    "num_predict": 512,
+    "temperature": 0,
+    "top_p": 1,
+    "top_k": 40,
+    "repeat_penalty": 1
+  }
+}

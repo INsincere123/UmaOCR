@@ -1,0 +1,64 @@
+{
+  "recorded_at": "2026-10-14T23:38:20+0800",
+  "onnx_package": "onnxocr-ppocrv5==0.0.22",
+  "source": "https://github.com/ok-oldking/OnnxOCR",
+  "note": "ONNX assets bundled in pinned PyPI package; equivalence to Paddle mobile weights not established",
+  "paddle": [
+    {
+      "name": "PP-OCRv5_mobile_det/inference.json",
+      "path": ".models/paddlex/official_models/PP-OCRv5_mobile_det/inference.json",
+      "size": 229777,
+      "sha256": "05feef1acb00aa4cd7362b15f7f501fc4f99d7b1fa73c1c871e0c7b1504b0f5c"
+    },
+    {
+      "name": "PP-OCRv5_mobile_det/inference.pdiparams",
+      "path": ".models/paddlex/official_models/PP-OCRv5_mobile_det/inference.pdiparams",
+      "size": 4692937,
+      "sha256": "afa1820cb16c1fd0dad589d0f8b389139061c1ef6d68019685fd07be997dda5b"
+    },
+    {
+      "name": "PP-OCRv5_mobile_det/inference.yml",
+      "path": ".models/paddlex/official_models/PP-OCRv5_mobile_det/inference.yml",
+      "size": 903,
+      "sha256": "98069072e1b6b37d727fd9d9f11725faa46d6ea0de012f2ed26caea011c37699"
+    },
+    {
+      "name": "PP-OCRv5_mobile_rec/inference.json",
+      "path": ".models/paddlex/official_models/PP-OCRv5_mobile_rec/inference.json",
+      "size": 217724,
+      "sha256": "24587345250c7332d0fc6f9a44e794d078cdaeb64c302fef906f325619de2569"
+    },
+    {
+      "name": "PP-OCRv5_mobile_rec/inference.pdiparams",
+      "path": ".models/paddlex/official_models/PP-OCRv5_mobile_rec/inference.pdiparams",
+      "size": 16458665,
+      "sha256": "2460da90875937c94db97eba74ae3d9e5d4c4c57c42f1f41531c09a26bcc771a"
+    },
+    {
+      "name": "PP-OCRv5_mobile_rec/inference.yml",
+      "path": ".models/paddlex/official_models/PP-OCRv5_mobile_rec/inference.yml",
+      "size": 148345,
+      "sha256": "5dfeb2777f6d0db8177d8128a8acfcf6e6276dc4ac73ea3bf0dc06d6a5e85d8e"
+    }
+  ],
+  "onnx": [
+    {
+      "name": "detection",
+      "path": ".venv/Lib/site-packages/onnxocr/models/ppocrv5/det/det.onnx",
+      "size": 4748769,
+      "sha256": "d7fe3ea74652890722c0f4d02458b7261d9f5ae6c92904d05707c9eb155c7924"
+    },
+    {
+      "name": "recognition",
+      "path": ".venv/Lib/site-packages/onnxocr/models/ppocrv5/rec/rec.onnx",
+      "size": 16517247,
+      "sha256": "bf66820f48fa99f779974c4df78e5274a9d8e0458c4137e8c5357e40e2c3faf2"
+    },
+    {
+      "name": "dictionary",
+      "path": ".venv/Lib/site-packages/onnxocr/models/ppocrv5/ppocrv5_dict.txt",
+      "size": 74012,
+      "sha256": "d1979e9f794c464c0d2e0b70a7fe14dd978e9dc644c0e71f14158cdf8342af1b"
+    }
+  ]
+}

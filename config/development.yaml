@@ -1,0 +1,43 @@
+ocr:
+  cpu_threads: 4
+  onnx:
+    det_limit_side_len: 960
+    rec_batch_num: 6
+translation:
+  backend: local
+  local_context_k: 16
+  local_concurrency: 4
+  api_advanced:
+    concurrency: 4
+    request_interval_seconds: 0
+    batch_enabled: true
+  api:
+    base_url: https://tokenhub.tencentmaas.com/v1
+    model: hy-mt2-lite
+  mode: umamusume
+  device: auto
+  download_source: modelscope
+  model: hy-mt2:1.8b-q8_0
+  source_language: ja
+  target_language: zh-Hans
+  num_ctx: 4096
+  num_predict: 512
+  temperature: 0.7
+  timeout_seconds: 120
+window_binding:
+  enabled: true
+  # Either known Steam name discovers both variants; matching ignores case.
+  process_name: UmamusumePrettyDerby_Jpn.exe
+  relative_roi: null
+ui:
+  font_px: 14
+  original_font_px: 22
+  display_mode: original
+  original_opacity: 82
+  original_style: native
+app:
+  capture_hz: 16
+  stable_ms: 150
+  max_wait_ms: 800
+  confidence: 0.65
+  request_timeout_seconds: 15
