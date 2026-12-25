@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -194,6 +195,47 @@ def dependencies(args, wgc=False):
     print(f"{folder.name} 依赖检查通过")
 
 
+def clean_install_cache(root, *, translation):
+    """Remove only installer-owned files after all requested checks succeeded."""
+    downloads = root / ".downloads"
+    if downloads.resolve() != root.resolve() / ".downloads":
+        print("跳过清理：下载目录指向其他位置")
+        return
+    print("清理 uv 缓存和安装压缩包")
+    cache = downloads / "uv-cache"
+    try:
+        if cache.exists() and cache.resolve() == cache:
+            shutil.rmtree(cache)
+    except OSError as exc:
+        print(f"未能清理 uv 缓存：{exc}")
+
+    try:
+        plan = (root / "tools/bootstrap.txt").read_text("ascii").splitlines()
+        archives = [(downloads, line[5:]) for line in plan if line.startswith(" out=")]
+        if translation:
+            manifest = json.loads(
+                (root / "config/llama-runtime.json").read_text("utf-8")
+            )
+            archives.extend(
+                (downloads / "llama.cpp", item["name"]) for item in manifest["assets"]
+            )
+        for folder, name in archives:
+            path = folder / name
+            if (
+                not name.endswith((".zip", ".tar.gz"))
+                or path.name != name
+                or path.resolve() != path
+                or path.with_name(name + ".aria2").exists()
+            ):
+                continue
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as exc:
+                print(f"未能清理 {name}：{exc}")
+    except (OSError, ValueError, KeyError) as exc:
+        print(f"安装包清理未完成：{exc}")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("uv")
@@ -244,6 +286,8 @@ def main():
                 [ROOT / ".venv/Scripts/python.exe", "-u", f"scripts/{script}.py"],
                 check=True,
             )
+
+    clean_install_cache(ROOT, translation=not (args.main_only or args.skip_translation))
 
 
 if __name__ == "__main__":

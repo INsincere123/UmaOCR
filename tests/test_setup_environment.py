@@ -78,3 +78,57 @@ def test_retry_reuses_partial_and_checks_digest(tmp_path, monkeypatch):
     assert len(calls) == 2
     assert "-x16" in calls[0] and "-x1" in calls[1] and "-c" in calls[1]
     assert target.read_bytes() == b"valid"
+
+
+@pytest.mark.parametrize("mode", ["full", "failure", "skip-translation", "main-only"])
+def test_cleanup_after_final_checks(tmp_path, monkeypatch, mode):
+    for name in ("tools/bootstrap.txt", "config/llama-runtime.json"):
+        (tmp_path / name).parent.mkdir()
+        shutil.copyfile(setup.ROOT / name, tmp_path / name)
+    downloads = tmp_path / ".downloads"
+    cache = downloads / "uv-cache"
+    cache.mkdir(parents=True)
+    (cache / "wheel").write_bytes(b"installed")
+    installed = tmp_path / "installed.dll"
+    installed.hardlink_to(cache / "wheel")
+    plan = (tmp_path / "tools/bootstrap.txt").read_text().splitlines()
+    tools = [downloads / line[5:] for line in plan if line.startswith(" out=")]
+    manifest = json.loads((tmp_path / "config/llama-runtime.json").read_text())
+    runtime = downloads / "llama.cpp" / manifest["assets"][0]["name"]
+    runtime.parent.mkdir()
+    keep = [
+        downloads / "hy-mt2/model.gguf",
+        runtime.parent / "other.zip",
+        downloads / "setup/file.aria2",
+    ]
+    for path in [*tools, runtime, *keep]:
+        path.parent.mkdir(exist_ok=True)
+        path.touch()
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(setup, "ROOT", tmp_path)
+    monkeypatch.setenv("UV_CACHE_DIR", "")
+    monkeypatch.setenv("UV_CONCURRENT_DOWNLOADS", "1")
+    monkeypatch.setattr(setup, "dependencies", lambda *args: None)
+    monkeypatch.setattr(setup, "fetch", lambda *args: True)
+    argv = ["setup", "uv", "aria"]
+    if mode in ("skip-translation", "main-only"):
+        argv.append("--" + mode)
+    monkeypatch.setattr(setup.sys, "argv", argv)
+
+    def run(command, **kwargs):
+        assert cache.exists() and runtime.exists()
+        if mode == "failure" and command[-1].endswith("download_hy_model.py"):
+            raise setup.subprocess.CalledProcessError(1, command)
+
+    monkeypatch.setattr(setup.subprocess, "run", run)
+    if mode == "failure":
+        with pytest.raises(setup.subprocess.CalledProcessError):
+            setup.main()
+    else:
+        setup.main()
+    assert cache.exists() == (mode == "failure")
+    assert all(path.exists() == (mode == "failure") for path in tools)
+    assert runtime.exists() == (mode != "full")
+    assert all(path.exists() for path in keep)
+    assert installed.read_bytes() == b"installed"

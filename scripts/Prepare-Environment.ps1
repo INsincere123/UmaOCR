@@ -38,10 +38,13 @@ $env:PYTHONUTF8 = '1'
 $env:PYTHONIOENCODING = 'utf-8'
 $env:PYTHONHOME = $null
 $env:PYTHONPATH = $null
-Write-SetupLine '[2/4] 准备 uv 和 Python 3.13（已有压缩包通过校验后复用）'
+Write-SetupLine '[2/4] 准备 uv 和 Python 3.13（优先复用已安装工具）'
 $plan = Get-Content -LiteralPath tools/bootstrap.txt
 $pending = @()
-for ($i = 0; $i -lt $plan.Count; $i += 3) {
+$required = @()
+if (!(Test-Path -LiteralPath $uv -PathType Leaf)) { $required += 0 }
+if (!(Test-Path -LiteralPath $python -PathType Leaf) -or !(Test-Path -LiteralPath "$python.ready")) { $required += 3 }
+foreach ($i in $required) {
     $archive = Join-Path '.downloads' $plan[$i+1].Substring(5)
     $hash = $plan[$i+2].Split('=')[-1]
     if ((Test-Path -LiteralPath $archive) -and (Get-FileHash -LiteralPath $archive).Hash -eq $hash) { continue }
@@ -59,12 +62,12 @@ if ($pending.Count) {
         Invoke-SetupCommand $aria $retry
     }
 }
-foreach ($i in 0,3) {
+foreach ($i in $required) {
     $archive = Join-Path '.downloads' $plan[$i+1].Substring(5)
     if ((Get-FileHash -LiteralPath $archive).Hash -ne $plan[$i+2].Split('=')[-1]) { throw "Invalid $archive" }
 }
-if (!(Test-Path -LiteralPath $uv)) { Expand-Archive -LiteralPath .downloads/uv-0.14.0.zip -DestinationPath runtime/uv-0.14.0 -Force }
-if (!(Test-Path -LiteralPath $python) -or !(Test-Path -LiteralPath "$python.ready")) {
+if ($required -contains 0) { Expand-Archive -LiteralPath .downloads/uv-0.14.0.zip -DestinationPath runtime/uv-0.14.0 -Force }
+if ($required -contains 3) {
     New-Item -ItemType Directory -Force runtime/cpython-3.13.18 | Out-Null
     Invoke-SetupCommand 'tar.exe' @('-xf','.downloads/python-3.13.18.tar.gz','-C','runtime/cpython-3.13.18')
     Invoke-SetupCommand $python @('-I','-c','import ssl, venv, ensurepip')
