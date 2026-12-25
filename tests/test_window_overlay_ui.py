@@ -1214,3 +1214,45 @@ def test_startup_notice_ignored_during_shutdown(panel, monkeypatch):
     monkeypatch.setattr(panel, "show_missing_builtin_notice", lambda: pytest.fail("closing notice"))
     panel.model_management.closing = True
     panel.model_management.finish_startup_check(False)
+
+
+def test_compact_panel_preserves_records_and_draft(panel):
+    QApplication.processEvents()
+    compact = panel.geometry()
+    assert not panel.records.isVisible() and not panel.more_panel.isVisible()
+    panel.records_button.click()
+    QApplication.processEvents()
+    assert panel.table.isVisible()
+    assert panel.width() > compact.width() and panel.height() > compact.height()
+    panel.table.selectRow(0)
+    panel.correction.setText("尚未保存")
+    panel.records_button.click()
+    QApplication.processEvents()
+    assert panel.geometry() == compact
+    panel.more_button.click()
+    QApplication.processEvents()
+    assert panel.model_load.isVisible() and panel.add_ignore_button.isVisible()
+    panel.more_button.click()
+    panel.records_button.click()
+    assert panel.table.currentRow() == 0
+    assert panel.correction.text() == "尚未保存"
+
+
+def test_panel_run_state_and_theme(panel):
+    for scheme in (Qt.ColorScheme.Light, Qt.ColorScheme.Dark):
+        panel.apply_panel_theme(scheme)
+        QApplication.processEvents()
+        assert panel.start_button.isVisible()
+    panel.config["window_binding"]["enabled"] = True
+    panel.update_run_state()
+    assert panel.run_state.text() == "等待游戏窗口"
+    panel.config["window_binding"]["enabled"] = False
+    panel.engine.running = True
+    panel.update_run_state()
+    assert panel.run_state.text() == "运行中"
+    panel.engine.suspended = True
+    panel.update_run_state()
+    assert panel.run_state.text() == "自动暂挂"
+    panel.start_button.click()
+    assert panel.run_state.text() == "已暂停"
+    assert "开始" in panel.start_button.text()

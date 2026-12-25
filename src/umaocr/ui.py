@@ -19,7 +19,9 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSizeGrip,
+    QSizePolicy,
     QSlider,
     QSpinBox,
     QStyle,
@@ -320,16 +322,24 @@ class ControlPanel(QMainWindow):
         self.selecting = False
         self.resume_after_selection = False
         self.restore_settings_after_selection = False
+        self.user_paused = False
         self.closing = False
         self.shutdown_complete = False
         self.reset_scope = None
         self.shutdown_report = None
         self.shutdown_finished.connect(self.finish_shutdown)
         self.setWindowTitle("UmaOCR · 本地实时翻译 0.1")
-        self.resize(900, 620)
+        self.resize(480, 360)
+        scroll = QScrollArea()
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setWidgetResizable(True)
+        self.setCentralWidget(scroll)
         container = QWidget()
-        self.setCentralWidget(container)
+        container.setObjectName("panel")
+        scroll.setWidget(container)
         layout = QVBoxLayout(container)
+        layout.setContentsMargins(16, 12, 16, 12)
+        layout.setSpacing(6)
         self.settings_dialog = SettingsDialog(self, exclude_capture)
         self.dictionary_dialog = DictionaryDialog(self, engine, exclude_capture)
         self.dictionary_dialog.changed.connect(lambda: self.set_term_warning(""))
@@ -341,25 +351,32 @@ class ControlPanel(QMainWindow):
         subtitle_settings = self.settings_dialog.pages["字幕"]
         diagnostics = self.settings_dialog.pages["诊断"]
         header = QHBoxLayout()
-        title = QLabel("UmaOCR  /  原文 → 简体中文")
-        title.setStyleSheet("font-size: 22px; font-weight: 600; padding: 10px 0;")
+        title = QLabel("UmaOCR")
+        title.setObjectName("brand")
         header.addWidget(title, 1)
         self.settings_button = self.button(header, "设置…", self.open_settings)
         layout.addLayout(header)
-        hint = QLabel(
-            "绑定游戏后，识别区域随窗口移动。原位置字幕始终穿透；也可切换固定字幕并拖动位置。"
-        )
-        hint.setWordWrap(True)
-        layout.addWidget(hint)
-        binding_row = QHBoxLayout()
+
+        hero = QWidget()
+        hero.setObjectName("hero")
+        run = QHBoxLayout(hero)
+        self.run_dot = QLabel("●")
+        run.addWidget(self.run_dot)
+        self.run_state = QLabel("等待初始化")
+        self.run_state.setObjectName("state")
+        run.addWidget(self.run_state, 1)
+        self.start_button = self.button(run, "开始 · F8", self.toggle_running)
+        self.start_button.setObjectName("primary")
+        layout.addWidget(hero)
+        self.more_panel = QWidget()
+        more = QVBoxLayout(self.more_panel)
+        more.setContentsMargins(0, 0, 0, 0)
+        self.more_panel.hide()
         self.game_windows = QComboBox()
-        binding_row.addWidget(self.game_windows, 1)
-        self.button(binding_row, "绑定游戏窗口", lambda: self.binding.bind())
-        self.button(binding_row, "使用屏幕区域", lambda: self.binding.unbind())
-        layout.addLayout(binding_row)
+        self.game_windows.setPlaceholderText("自动查找游戏窗口")
+        self.game_windows.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.binding_label = QLabel("等待绑定游戏窗口…")
         self.binding_label.setWordWrap(True)
-        layout.addWidget(self.binding_label)
         language = QGroupBox("翻译风格与词典")
         translation_row = QHBoxLayout(language)
         self.translation_mode = QComboBox()
@@ -418,10 +435,16 @@ class ControlPanel(QMainWindow):
         self.model_load = self.button(model_row, "加载", self.load_model)
         self.model_unload = self.button(model_row, "释放模型", lambda: engine.request_model("unload"))
         self.model_unload.setEnabled(False)
-        layout.addLayout(model_row)
-        self.model_status = QLabel("翻译模型未加载 · 点击开始或加载后启用模型翻译" if engine.model_available() else "翻译模型文件缺失 · 请在 设置 → 翻译 选择文件或下载")
+        self.model_choice.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        more.addLayout(model_row)
+        self.model_missing = not engine.model_available()
+        self.model_status = QLabel(
+            "模型文件缺失 · 请在 设置 → 翻译 选择文件或下载"
+            if self.model_missing else "本地翻译 · 开始时加载模型"
+        )
         self.model_status.setTextFormat(Qt.TextFormat.PlainText)
         self.model_status.setWordWrap(True)
+        self.model_status.setObjectName("summary")
         layout.addWidget(self.model_status)
         self.model_management = ModelManagement(self)
         self.api_dialog = None
@@ -440,25 +463,42 @@ class ControlPanel(QMainWindow):
         self.ocr_detail_label = QLabel("等待首次完整检测…")
         self.ocr_detail_label.setWordWrap(True)
         diagnostics.addWidget(self.ocr_detail_label)
-        buttons = QHBoxLayout()
+        more.addLayout(ignored_controls)
+        binding_row = QHBoxLayout()
+        binding_row.addWidget(QLabel("游戏窗口"))
+        binding_row.addWidget(self.game_windows, 1)
+        self.button(binding_row, "绑定游戏窗口", lambda: self.binding.bind())
+        layout.addLayout(binding_row)
+        layout.addWidget(self.binding_label)
+        screens = QHBoxLayout()
         self.screens = QComboBox()
         for screen in QApplication.screens():
             self.screens.addItem(screen.name(), native_screen_name(screen))
-        buttons.addWidget(self.screens)
-        self.select_button = self.button(buttons, "框选区域", self.select_region)
-        self.start_button = self.button(buttons, "开始 · F8", self.toggle_running)
-        self.button(buttons, "立即刷新 · F10", self.refresh)
-        layout.addLayout(buttons)
-        layout.addLayout(ignored_controls)
+        screens.addWidget(self.screens, 1)
+        self.button(screens, "使用屏幕区域", lambda: self.binding.unbind())
+        more.addLayout(screens)
+        region = QHBoxLayout()
+        region.addWidget(QLabel("识别区域"))
+        self.region_label = QLabel("尚未选择区域")
+        self.region_label.setWordWrap(True)
+        region.addWidget(self.region_label, 1)
+        self.select_button = self.button(region, "框选区域", self.select_region)
+        layout.addLayout(region)
         style = QHBoxLayout()
+        style.addWidget(QLabel("字幕模式"))
         self.display_mode = QComboBox()
         self.display_mode.addItem("原位置覆盖", "original")
         self.display_mode.addItem("固定字幕", "fixed")
         self.display_mode.setCurrentIndex(
             self.display_mode.findData(config["ui"]["display_mode"])
         )
-        style.addWidget(self.display_mode)
-        self.hide_button = self.button(style, "隐藏字幕 · F9", self.toggle_hidden)
+        style.addWidget(self.display_mode, 1)
+        actions = QHBoxLayout()
+        self.hide_button = self.button(actions, "隐藏字幕 · F9", self.toggle_hidden)
+        self.button(actions, "立即刷新 · F10", self.refresh)
+        actions.addStretch()
+        self.more_button = self.button(actions, "更多 ▾", self.toggle_more)
+        self.more_button.setCheckable(True)
         self.lock_button = self.button(subtitle_settings, "", self.toggle_lock)
         font_row = QHBoxLayout()
         self.font_label = QLabel()
@@ -488,9 +528,21 @@ class ControlPanel(QMainWindow):
         )
         subtitle_settings.addWidget(self.opacity)
         layout.addLayout(style)
-        self.region_label = QLabel("尚未选择区域")
-        layout.addWidget(self.region_label)
+        layout.addLayout(actions)
+        layout.addWidget(self.more_panel)
+        self.records = QWidget()
+        records = QVBoxLayout(self.records)
+        records.setContentsMargins(0, 0, 0, 0)
+        self.records.hide()
+        self.records_button = QPushButton("▸  翻译记录")
+        self.records_button.setObjectName("records")
+        self.records_button.setCheckable(True)
+        self.records_button.toggled.connect(self.toggle_records)
+        self.compact_geometry = None
+        self.expanded_size = None
         self.table = QTableWidget(0, 3)
+        self.table.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
+        self.table.setMinimumHeight(100)
         self.table.setHorizontalHeaderLabels(["原文", "中文 / 状态", "来源"])
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setColumnWidth(0, 280)
@@ -498,7 +550,7 @@ class ControlPanel(QMainWindow):
         self.table_layout_context = None
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        layout.addWidget(self.table, 1)
+        records.addWidget(self.table, 1)
         retranslate_row = QHBoxLayout()
         self.retranslate_button = self.button(retranslate_row, "重译选中句", self.retranslate_selected)
         self.compare_button = self.button(retranslate_row, "译文对照…", self.open_comparison)
@@ -506,14 +558,14 @@ class ControlPanel(QMainWindow):
         self.retranslation_status.setWordWrap(True)
         self.retranslation_status.setTextFormat(Qt.TextFormat.PlainText)
         retranslate_row.addWidget(self.retranslation_status, 1)
-        layout.addLayout(retranslate_row)
+        records.addLayout(retranslate_row)
         edit_row = QHBoxLayout()
         self.correction = QLineEdit()
         self.correction.setPlaceholderText("选择上方条目，在此输入正确中文")
         edit_row.addWidget(self.correction)
         self.button(edit_row, "保存人工修正", self.save_correction)
         self.button(edit_row, "修正记录…", self.open_corrections)
-        layout.addLayout(edit_row)
+        records.addLayout(edit_row)
         self.status_label = QLabel("正在初始化…")
         self.status_label.setWordWrap(True)
         self.status_label.setTextFormat(Qt.TextFormat.PlainText)
@@ -545,7 +597,7 @@ class ControlPanel(QMainWindow):
         self.warning_label = QLabel()
         self.term_warning = ""
         self.warning_label.setWordWrap(True)
-        self.warning_label.setStyleSheet("color: #b95330;")
+        self.warning_label.setObjectName("warning")
         layout.addWidget(self.warning_label)
         if engine.cache is None:
             self.warning_label.setText(
@@ -555,6 +607,12 @@ class ControlPanel(QMainWindow):
             self.set_term_warning(
                 f"术语表不可用：{engine.policy_error}，请修复后重载或切换通用模式"
             )
+        layout.addWidget(self.records_button)
+        layout.addWidget(self.records, 1)
+        layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.apply_panel_theme()
+        QApplication.styleHints().colorSchemeChanged.connect(self.apply_panel_theme)
+        self.warning_label.setVisible(bool(self.warning_label.text()))
         self.subtitle = Subtitle(config["ui"])
         self.original = OriginalOverlay()
         self.probe = ExclusionProbe(self)
@@ -599,7 +657,84 @@ class ControlPanel(QMainWindow):
         self.binding.poll()
         if not self.binding.enabled:
             self.binding.label("屏幕区域模式 · 不跟随游戏窗口")
+        self.update_run_state()
         self.update_retranslation_controls()
+
+    def update_run_state(self):
+        engine = self.engine
+        self.start_button.setText("暂停 · F8" if engine.running else "开始 · F8")
+        if engine.running:
+            state = "自动暂挂" if engine.suspended else "运行中"
+        elif self.binding.enabled and not self.binding.current:
+            state = "等待游戏窗口"
+        elif not engine.region:
+            state = "请框选区域"
+        else:
+            state = "已暂停" if self.user_paused else "已就绪"
+        if state == "已就绪" and self.model_missing:
+            state = "需要翻译模型"
+        if state != self.run_state.text():
+            self.run_state.setText(state)
+            color = {"运行中": "#16ad72", "已就绪": "#398ee6", "已暂停": "#9299a3"}.get(state, "#db9324")
+            self.run_dot.setStyleSheet(f"color: {color}; font-size: 15px;")
+
+    def toggle_more(self, checked):
+        self.more_panel.setVisible(checked)
+        self.more_button.setText("收起 ▴" if checked else "更多 ▾")
+        if checked:
+            QTimer.singleShot(0, self, lambda: self.centralWidget().ensureWidgetVisible(self.more_panel))
+
+    def toggle_records(self, expanded):
+        self.records.setVisible(expanded)
+        self.records_button.setText("▾  翻译记录" if expanded else "▸  翻译记录")
+        if self.isMaximized() or self.isFullScreen():
+            return
+        target = self.geometry()
+        if expanded:
+            self.compact_geometry = self.geometry()
+            if self.expanded_size:
+                target.setSize(self.expanded_size.expandedTo(self.size()))
+            else:
+                target.setWidth(max(900, self.width()))
+                target.setHeight(max(650, self.height()))
+        elif self.compact_geometry:
+            self.expanded_size = self.size()
+            target = self.compact_geometry
+        bounds = self.screen().availableGeometry()
+        frame = self.windowHandle().frameMargins()
+        bounds = bounds.marginsRemoved(frame)
+        target.setSize(target.size().boundedTo(bounds.size()))
+        target.moveLeft(max(bounds.left(), min(target.left(), bounds.right() - target.width() + 1)))
+        target.moveTop(max(bounds.top(), min(target.top(), bounds.bottom() - target.height() + 1)))
+        self.setGeometry(target)
+
+    def apply_panel_theme(self, scheme=None):
+        dark = (scheme or QApplication.styleHints().colorScheme()) == Qt.ColorScheme.Dark
+        bg, card, edge, ink, muted, accent, hover, warn = (
+            ("#202020", "#2d2d2d", "#464646", "#fafafa", "#cecece", "#0067b8", "#383838", "#ffba87")
+            if dark else
+            ("#f5f6f8", "#ffffff", "#dcdfe4", "#19212b", "#535e6b", "#0067b8", "#eaf2fb", "#993b10")
+        )
+        self.centralWidget().widget().setStyleSheet(f"""
+            #panel {{ background: {bg}; }}
+            QLabel {{ color: {ink}; }}
+            #brand {{ font-size: 19px; font-weight: 600; }}
+            #hero {{ background: {card}; border: 1px solid {edge}; border-radius: 9px; }}
+            #state {{ font-size: 17px; font-weight: 600; }}
+            #summary {{ color: {muted}; }}
+            #warning {{ color: {warn}; }}
+            QPushButton, QComboBox, QLineEdit, QTableWidget {{
+                background: {card}; color: {ink}; border: 1px solid {edge}; border-radius: 5px;
+            }}
+            QPushButton, QComboBox, QLineEdit {{ padding: 5px 9px; }}
+            QPushButton:hover, QPushButton:checked {{ background: {hover}; }}
+            QPushButton:focus, QLineEdit:focus, QComboBox:focus {{ border-color: {accent}; }}
+            QPushButton:disabled, QComboBox:disabled {{ color: {muted}; background: {bg}; }}
+            #primary {{ background: {accent}; color: white; padding: 8px 22px; border: none; }}
+            #primary:hover {{ background: #005a9e; }}
+            #primary:pressed {{ background: #004578; }}
+            #records {{ text-align: left; font-weight: 600; padding: 8px; }}
+        """)
 
     def refresh_visible_performance(self):
         if not self.closing and self.performance_label.isVisible():
@@ -680,6 +815,7 @@ class ControlPanel(QMainWindow):
                 (self.warning_label.text() + "\n" + text).strip()[-2000:]
             )
         LOG.warning(text)
+        self.warning_label.setVisible(bool(self.warning_label.text()))
 
     def restore_region(self):
         saved = self.config.get("region")
@@ -795,7 +931,7 @@ class ControlPanel(QMainWindow):
             self.engine.suspend_capture(self.probe.busy or self.overlay_blocked)
             if self.engine.running and self.overlay_blocked and not self.settings_blocks_capture(unverified):
                 self.engine.set_running(False)
-        self.start_button.setText("暂停 · F8" if self.engine.running else "开始 · F8")
+        self.update_run_state()
         self.update_retranslation_controls()
 
     def select_region(self):
@@ -875,7 +1011,9 @@ class ControlPanel(QMainWindow):
                 self.config["window_binding"]["screen_divider_ratio"] = divider_ratio
             self.engine.set_region(region, ignored_regions=saved_boxes)
         self.config["region"] = asdict(region)
-        self.region_label.setText(f"{region.screen} · 原生像素区域 {region.crop}")
+        left, top, right, bottom = region.crop
+        self.region_label.setText(f"{right - left} × {bottom - top} · 起点 ({left}, {top}) · {region.screen}")
+        self.region_label.setToolTip("区域尺寸按原生像素显示")
         self.persist()
         if had_ignored and not restore:
             self.set_status("识别区域已更新，原忽略区域已清空")
@@ -952,8 +1090,11 @@ class ControlPanel(QMainWindow):
         if starting and self.engine.model_state in ("unloading", "unload_failed"):
             self.set_status("请等待模型卸载完成后再开始" if self.engine.model_state == "unloading" else "请先重试卸载模型，再点击开始")
             return
-        if self.engine.set_running(starting) and starting and not self.engine.online:
-            self.load_model()
+        if self.engine.set_running(starting):
+            self.user_paused = not starting
+            if starting and not self.engine.online:
+                self.load_model()
+        self.update_run_state()
 
     def refresh(self):
         if not self.selecting and self.safe_overlay():
@@ -1303,6 +1444,7 @@ class ControlPanel(QMainWindow):
         self.warning_label.setText(
             "\n".join(part for part in (remaining, text) if part)
         )
+        self.warning_label.setVisible(bool(self.warning_label.text()))
 
     def receive(self, event):
         if self.closing:
@@ -1347,6 +1489,9 @@ class ControlPanel(QMainWindow):
                 model = self.model_choice.itemData(index)
                 self.model_choice.setItemText(index, self.model_label(model, self.engine.model_sources.get(model, "")))
             self.model_management.refresh(state)
+            self.model_missing = state == "unloaded" and not self.engine.model_available()
+            if self.model_missing:
+                self.model_status.setText("模型文件缺失 · 请在 设置 → 翻译 选择文件或下载")
             self.update_api_controls(state)
             if self.config["translation"].get("backend") == "api" and event.get("error"):
                 self.model_status.setText(self.model_status.text() + "\n" + event["error"])
@@ -1668,6 +1813,7 @@ class ControlPanel(QMainWindow):
         self.correction_edit_revision = row.get("correction_revision", 0)
         self.correction_baseline = row["translated"]
         self.correction.setText(dialog.candidate.toPlainText())
+        self.records_button.setChecked(True)
         self.correction.setFocus()
 
     def open_corrections(self):

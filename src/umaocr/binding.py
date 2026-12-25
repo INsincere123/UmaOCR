@@ -214,8 +214,9 @@ class WindowBinding:
                     )
                 panel.config["region"] = asdict(region)
                 panel.persist()
+            left, top, right, bottom = region.crop
             panel.region_label.setText(
-                f"游戏客户区内区域 · {region.crop} · DPI {snapshot.dpi}"
+                f"{right - left} × {bottom - top} · 起点 ({left}, {top}) · DPI {snapshot.dpi}"
             )
             self.label(
                 f"已绑定 PID {snapshot.pid} · "
