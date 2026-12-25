@@ -10,7 +10,7 @@ if not exist ".venv\Scripts\python.exe" (
   set "RESULT=1"
   goto failed
 )
-"%~dp0.venv\Scripts\python.exe" "%~dp0main.py" %* >"%~dp0logs\app-latest.log" 2>&1
+"%~dp0.venv\Scripts\python.exe" "%~dp0main.py" %*
 set "RESULT=%ERRORLEVEL%"
 if "%RESULT%"=="0" exit /b 0
 :failed
