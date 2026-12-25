@@ -242,7 +242,7 @@ def save_settings(config, root=ROOT):
                 "translation_api_advanced": validate_advanced(config["translation"].get("api_advanced", DEFAULT_ADVANCED)),
                 "translation_gpu_uuid": config["translation"].get("gpu_uuid", ""),
                 "local_context_k": config["translation"].get("local_context_k", 16),
-                "local_concurrency": config["translation"].get("local_concurrency", 4),
+                "local_concurrency": config["translation"].get("local_concurrency", 8),
                 "translation_device": config["translation"].get("device", "auto"),
                 "translation_download_source": config["translation"].get("download_source", "modelscope"),
                 "translation_model": config["translation"]["model"],

@@ -81,7 +81,7 @@ class LlamaAdapter:
                 port = reservation.getsockname()[1]
             token = secrets.token_hex(32)
             args = [executable, "-m", path, "--host", "127.0.0.1", "--port", str(port),
-                    "--api-key", token, "--alias", self.alias, "--no-webui", "-np", str(self.settings.get("local_concurrency", 4)),
+                    "--api-key", token, "--alias", self.alias, "--no-webui", "-np", str(self.settings.get("local_concurrency", 8)),
                     "-c", str(self.settings.get("local_context_k", 16) * 1024), "-n", str(options(self.settings)["num_predict"]),
                     "--reasoning-format", "deepseek", "--reasoning-budget", "0",
                     "--cache-ram", "0", "-lv", "4", "--reasoning", "off"]

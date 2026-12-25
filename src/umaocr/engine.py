@@ -2245,7 +2245,7 @@ class Engine(PerformanceIntegration, BatchTranslation):
                                             (self.config["translation"]["model"], self.config["translation"].get("device", "auto"),
                                              self.config["translation"].get("gpu_uuid", ""), options(self.config["translation"]),
                                              self.config["translation"].get("local_context_k", 16),
-                                             self.config["translation"].get("local_concurrency", 4)))
+                                             self.config["translation"].get("local_concurrency", 8)))
                         if translator is None or translator.settings_model != runtime_identity:
                             if translator is not None:
                                 translator.close()
@@ -2319,7 +2319,7 @@ class Engine(PerformanceIntegration, BatchTranslation):
                     api_waiting = self._api_wait()
                     settings = self.config["translation"]
                     limit = (settings.get("api_advanced", DEFAULT_ADVANCED)["concurrency"]
-                             if settings.get("backend") == "api" else settings.get("local_concurrency", 4))
+                             if settings.get("backend") == "api" else settings.get("local_concurrency", 8))
                     if (
                         self.online
                         and (self.jobs or self.manual_jobs)

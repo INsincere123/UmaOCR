@@ -6,7 +6,7 @@ ocr:
 translation:
   backend: local
   local_context_k: 16
-  local_concurrency: 4
+  local_concurrency: 8
   api_advanced:
     concurrency: 4
     request_interval_seconds: 0

@@ -417,7 +417,7 @@ class ControlPanel(QMainWindow):
         self.local_context.setValue(config["translation"].get("local_context_k", 16))
         self.local_concurrency = QSpinBox()
         self.local_concurrency.setRange(1, min(16, self.local_context.value()))
-        self.local_concurrency.setValue(config["translation"].get("local_concurrency", 4))
+        self.local_concurrency.setValue(config["translation"].get("local_concurrency", 8))
         for label, control in (("总上下文", self.local_context), ("并发数", self.local_concurrency)):
             device_row.addWidget(QLabel(label))
             device_row.addWidget(control)

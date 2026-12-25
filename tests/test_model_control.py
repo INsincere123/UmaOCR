@@ -32,6 +32,15 @@ def engine(tmp_path):
     instance.shutdown()
 
 
+def test_local_capacity_defaults_and_saved_override(engine):
+    settings = engine.config["translation"]
+    assert (settings["local_context_k"], settings["local_concurrency"]) == (16, 8)
+    assert settings["api_advanced"]["concurrency"] == 4
+    settings["local_concurrency"] = 12
+    save_settings(engine.config, engine.root)
+    assert load_settings(engine.root)["translation"]["local_concurrency"] == 12
+
+
 def test_hy_official_input_and_model_options():
     policy = TranslationPolicy("umamusume", (Term("スキル", "技能", "基础"),), model=DEFAULT_MODEL)
     context = policy.prepare("スキルを獲得する")

@@ -66,7 +66,7 @@ class TranslationSettings(SettingsSchema):
     download_source: str
     gpu_uuid: str = ""
     local_context_k: int = Field(default=16, ge=1, le=128)
-    local_concurrency: int = Field(default=4, ge=1, le=16)
+    local_concurrency: int = Field(default=8, ge=1, le=16)
 
     @model_validator(mode="after")
     def validate_capacity(self):
