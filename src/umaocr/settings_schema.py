@@ -119,6 +119,8 @@ class AppSettings(SettingsSchema):
 
 
 class UISettings(SettingsSchema):
+    disabled_hotkeys: list[str] = Field(default_factory=lambda: ["select"])
+    hotkeys: dict[str, str] = Field(default_factory=dict)
     messages = {
         "display_mode": "字幕模式须为 original 或 fixed",
         "overlay_geometry": "字幕位置配置须为四个整数",

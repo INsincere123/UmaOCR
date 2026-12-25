@@ -266,9 +266,10 @@ def test_hotkey_failure_dispatch_and_close_are_isolated(monkeypatch):
     monkeypatch.setattr(windows.win32gui, "UnregisterHotKey", lambda hwnd, identifier: removed.append(identifier))
     app = SimpleNamespace(installNativeEventFilter=lambda value: None, removeNativeEventFilter=lambda value: None)
     actions = {name: lambda name=name: events.append(name) for name in ("toggle", "hide", "refresh", "select")}
-    hotkeys = windows.Hotkeys(app, actions, warnings.append)
+    hotkeys = windows.Hotkeys(app, actions, warnings.append, 456)
     message = wintypes.MSG()
     message.message, message.wParam = win32con.WM_HOTKEY, 103
+    message.hWnd = 456
     assert hotkeys.nativeEventFilter(None, ctypes.addressof(message)) == (True, 0)
     message.wParam = 102
     assert hotkeys.nativeEventFilter(None, ctypes.addressof(message)) == (False, 0)
@@ -276,4 +277,30 @@ def test_hotkey_failure_dispatch_and_close_are_isolated(monkeypatch):
     hotkeys.close()
     assert events == ["refresh"]
     assert registered == removed == [101, 103, 104]
-    assert len(warnings) == 1 and "F9" in warnings[0]
+    assert len(warnings) == 1 and "F7" in warnings[0]
+
+
+def test_hotkey_rebind_keeps_previous_registration_on_conflict(monkeypatch):
+    registered = {}
+
+    def register(hwnd, identifier, mods, key):
+        assert hwnd == 456
+        if key == ord("X"):
+            raise pywintypes.error(1409, "RegisterHotKey", "already registered")
+        registered[identifier] = (mods, key)
+
+    monkeypatch.setattr(windows.win32gui, "RegisterHotKey", register)
+    monkeypatch.setattr(windows.win32gui, "UnregisterHotKey", lambda hwnd, i: registered.pop(i))
+    app = SimpleNamespace(installNativeEventFilter=lambda value: None, removeNativeEventFilter=lambda value: None)
+    keys = windows.Hotkeys(app, dict.fromkeys(windows.DEFAULT_KEYS, print), pytest.fail, 456)
+    original = registered.copy()
+    for value in ("F7", "Ctrl+X", "A"):
+        assert not keys.change("toggle", value)
+        assert registered == original
+    assert keys.change("toggle", "Ctrl+Shift+A")
+    assert 101 not in registered
+    assert registered[keys.ids["toggle"]] == (6 | win32con.MOD_NOREPEAT, ord("A"))
+    assert keys.change("toggle", "")
+    assert len(registered) == 3
+    keys.close()
+    assert not registered

@@ -767,8 +767,8 @@ def test_settings_single_instance_tabs_persistence_and_no_model_load(panel):
     dialog = panel.settings_dialog
     panel.open_settings()
     assert dialog.isVisible() and not dialog.isModal()
-    assert [dialog.tabs.tabText(index) for index in range(dialog.tabs.count())] == ["翻译", "字幕", "诊断"]
-    assert set(dialog.pages) == {"翻译", "字幕", "诊断"}
+    assert [dialog.tabs.tabText(index) for index in range(dialog.tabs.count())] == ["翻译", "字幕", "诊断", "快捷键"]
+    assert set(dialog.pages) == {"翻译", "字幕", "诊断", "快捷键"}
     assert dialog.isAncestorOf(panel.translation_mode)
     assert dialog.isAncestorOf(panel.opacity)
     assert dialog.isAncestorOf(panel.metrics_label)
@@ -1256,3 +1256,36 @@ def test_panel_run_state_and_theme(panel):
     panel.start_button.click()
     assert panel.run_state.text() == "已暂停"
     assert "开始" in panel.start_button.text()
+
+
+def test_hotkey_editor_persists_and_reverts_conflicts(panel):
+    panel.hotkeys.change = lambda name, value: value != "F7"
+    from PySide6.QtTest import QTest
+
+    enabled, edit = panel.key_editors["toggle"]
+    dialog = panel.settings_dialog
+    dialog.tabs.setCurrentIndex(3)
+    dialog.show()
+    dialog.activateWindow()
+    QApplication.processEvents()
+    QTest.mouseClick(edit, Qt.MouseButton.LeftButton)
+    QTest.keyClick(edit, Qt.Key.Key_G, Qt.KeyboardModifier.ControlModifier)
+    assert "Ctrl+G" in panel.start_button.text()
+    QTest.mouseClick(edit, Qt.MouseButton.LeftButton)
+    QTest.keyClick(edit, Qt.Key.Key_Escape)
+    assert dialog.isVisible() and not edit.hasFocus() and edit.text() == "Ctrl+G"
+    QTest.mouseClick(edit, Qt.MouseButton.LeftButton)
+    for button in (Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton, Qt.MouseButton.MiddleButton):
+        assert edit.hasFocus()
+        QTest.mouseClick(edit, button)
+        assert not edit.hasFocus() and edit.text() == "Ctrl+G"
+        QTest.mouseClick(edit, Qt.MouseButton.LeftButton)
+    assert panel.hotkeys.recorder("F7")
+    assert edit.text() == "Ctrl+G" and panel.key_feedback.text()
+    enabled.click()
+    saved = json.loads((panel.engine.root / "data/user-settings.json").read_text(encoding="utf-8"))
+    assert saved["ui"]["hotkeys"]["toggle"] == "Ctrl+G"
+    assert saved["ui"]["disabled_hotkeys"] == ["select", "toggle"]
+    assert "·" not in panel.start_button.text()
+    enabled.click()
+    assert "Ctrl+G" in panel.start_button.text()

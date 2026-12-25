@@ -9,6 +9,7 @@ from PySide6.QtCore import QEvent, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QComboBox,
     QDialog,
     QFileDialog,
@@ -45,9 +46,9 @@ from .model_management_ui import ModelDownloadDialog, ModelManagement, ResetDial
 from .overlay import ExclusionProbe, OriginalOverlay
 from .region_editor import RegionEditor
 from .retranslation_ui import RetranslationDialog
-from .settings_ui import SettingsDialog
+from .settings_ui import HotkeyEdit, SettingsDialog
 from .tracking import resolve_region
-from .windows import Hotkeys, exclude_capture
+from .windows import DEFAULT_KEYS, KEYS, MODS, Hotkeys, exclude_capture
 
 LOG = logging.getLogger(__name__)
 
@@ -365,7 +366,7 @@ class ControlPanel(QMainWindow):
         self.run_state = QLabel("等待初始化")
         self.run_state.setObjectName("state")
         run.addWidget(self.run_state, 1)
-        self.start_button = self.button(run, "开始 · F8", self.toggle_running)
+        self.start_button = self.button(run, "开始", self.toggle_running)
         self.start_button.setObjectName("primary")
         layout.addWidget(hero)
         self.more_panel = QWidget()
@@ -494,8 +495,8 @@ class ControlPanel(QMainWindow):
         )
         style.addWidget(self.display_mode, 1)
         actions = QHBoxLayout()
-        self.hide_button = self.button(actions, "隐藏字幕 · F9", self.toggle_hidden)
-        self.button(actions, "立即刷新 · F10", self.refresh)
+        self.hide_button = self.button(actions, "隐藏字幕", self.toggle_hidden)
+        self.refresh_button = self.button(actions, "立即刷新", self.refresh)
         actions.addStretch()
         self.more_button = self.button(actions, "更多 ▾", self.toggle_more)
         self.more_button.setCheckable(True)
@@ -630,6 +631,15 @@ class ControlPanel(QMainWindow):
         bus.event.connect(self.receive)
         self.show()
         self.excluded = exclude_capture(self)
+        self.key_values = {**DEFAULT_KEYS, **self.config["ui"].get("hotkeys", {})}
+        self.disabled_keys = set(self.config["ui"].get("disabled_hotkeys", ["select"]))
+        for name, default in DEFAULT_KEYS.items():
+            if not self.key_values[name]:
+                self.disabled_keys.add(name)
+                self.key_values[name] = default
+        self.key_warning = QLabel()
+        self.key_warning.setWordWrap(True)
+        layout.addWidget(self.key_warning)
         self.hotkeys = Hotkeys(
             QApplication.instance(),
             {
@@ -638,8 +648,9 @@ class ControlPanel(QMainWindow):
                 "refresh": self.refresh,
                 "select": self.select_region,
             },
-            self.hotkey_warning,
+            LOG.warning, int(self.winId()), self.enabled_keys(),
         )
+        self.setup_hotkeys()
         QApplication.instance().screenAdded.connect(self.display_changed)
         QApplication.instance().screenRemoved.connect(self.display_changed)
         for screen in QApplication.screens():
@@ -660,9 +671,76 @@ class ControlPanel(QMainWindow):
         self.update_run_state()
         self.update_retranslation_controls()
 
+    def enabled_keys(self):
+        return {n: "" if n in self.disabled_keys else self.key_values[n] for n in DEFAULT_KEYS}
+
+    def setup_hotkeys(self):
+        page = self.settings_dialog.pages["快捷键"]
+        page.addWidget(QLabel("点击键位后直接按键，按 Esc 或点击鼠标取消录入。取消勾选可停用并保留键位。"))
+        page.addWidget(QLabel("支持功能键（F12 除外），字母和数字须搭配 Ctrl、Alt 或 Shift。"))
+        self.key_feedback = QLabel()
+        self.key_feedback.setWordWrap(True)
+        self.key_editors = {}
+        for name, title in zip(DEFAULT_KEYS, ("开始／暂停", "隐藏／显示字幕", "立即刷新", "重新框选"), strict=True):
+            row = QHBoxLayout()
+            enabled = QCheckBox(title)
+            enabled.setChecked(name not in self.disabled_keys)
+            edit = HotkeyEdit(self.key_values[name])
+            edit.setAccessibleName(title)
+            row.addWidget(enabled, 1)
+            row.addWidget(edit, 1)
+            self.key_editors[name] = (enabled, edit)
+            enabled.clicked.connect(lambda checked, n=name: self.apply_key(n, self.key_values[n]))
+            edit.recorded.connect(lambda value, n=name: self.apply_key(n, value))
+            page.addLayout(row)
+        self.hotkeys.recorder = self.record_registered_key
+        page.addWidget(self.key_feedback)
+        self.update_key_labels()
+
+    def record_registered_key(self, value):
+        for _, edit in self.key_editors.values():
+            if edit.hasFocus():
+                edit.finish(value)
+                return True
+        return False
+
+    def apply_key(self, name, value):
+        enabled, edit = self.key_editors[name]
+        prefix, _, base = value.rpartition("+")
+        if base not in KEYS or prefix not in MODS or (not prefix and len(base) == 1):
+            self.key_feedback.setText("不支持该按键组合，已保留原键位。")
+            return
+        if not self.hotkeys.change(name, value if enabled.isChecked() else ""):
+            self.key_feedback.setText(f"{value} 不可用，请检查快捷键冲突。已保留原设置。")
+            enabled.setChecked(name not in self.disabled_keys)
+            return
+        if enabled.isChecked():
+            self.disabled_keys.discard(name)
+        else:
+            self.disabled_keys.add(name)
+        self.key_values[name] = edit.value = value
+        edit.setText(value)
+        self.config["ui"].update(hotkeys=self.key_values.copy(), disabled_hotkeys=sorted(self.disabled_keys))
+        self.key_feedback.clear()
+        self.update_key_labels()
+        self.persist()
+
+    def update_key_labels(self):
+        active = getattr(self.hotkeys, "bindings", self.enabled_keys())
+        for name, button, label in (
+            ("toggle", self.start_button, "暂停" if self.engine.running else "开始"),
+            ("hide", self.hide_button, "显示字幕" if self.hidden else "隐藏字幕"),
+            ("refresh", self.refresh_button, "立即刷新"),
+            ("select", self.select_button, "框选区域"),
+        ):
+            button.setText(f"{label} · {active[name]}" if active.get(name) else label)
+        failed = [self.key_values[n] for n in DEFAULT_KEYS if n not in active]
+        self.key_warning.setText("快捷键注册失败：" + "、".join(failed) if failed else "")
+        self.key_warning.setVisible(bool(failed))
+
     def update_run_state(self):
         engine = self.engine
-        self.start_button.setText("暂停 · F8" if engine.running else "开始 · F8")
+        self.update_key_labels()
         if engine.running:
             state = "自动暂挂" if engine.suspended else "运行中"
         elif self.binding.enabled and not self.binding.current:
@@ -1309,7 +1387,7 @@ class ControlPanel(QMainWindow):
 
     def toggle_hidden(self):
         self.hidden = not self.hidden
-        self.hide_button.setText("显示字幕 · F9" if self.hidden else "隐藏字幕 · F9")
+        self.update_key_labels()
         self.render_subtitle()
 
     def toggle_lock(self):
