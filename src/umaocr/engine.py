@@ -143,7 +143,8 @@ class Engine(PerformanceIntegration, BatchTranslation):
         self.raw_lines = []
         self.ignored_lines = []
         self.manual_boxes = []
-        self.retry_failed = False
+        self.refresh_pending = set()
+        self.published_boxes = {}
         self.metrics = {
             "ocr_calls": 0,
             "model_requests": 0,
@@ -768,11 +769,14 @@ class Engine(PerformanceIntegration, BatchTranslation):
         return self._translation_key(row["text"], multiline=len(row.get("members", [])) > 1,
                                      context=self._row_context(row))
 
-    def _store_translation_result(self, key, text, result, context):
+    def _store_translation_result(self, key, text, result, context, *, only_if_absent=False):
         if self.cache:
             try:
-                self.cache.store(key, text, result, context=context)
+                self.cache.store(key, text, result, context=context, only_if_absent=only_if_absent)
             except Exception as error:
+                if only_if_absent:
+                    LOG.exception("Cannot safely cache late translation")
+                    return
                 self.cache.remember_transient(key, text, result, context)
                 LOG.exception("Translation cache write failed")
                 self.warning(f"缓存持久化失败，本次译文保留在内存：{error}")
@@ -947,6 +951,8 @@ class Engine(PerformanceIntegration, BatchTranslation):
         eligible = {}
         self.subscribers = {}
         for row in self.rows:
+            if bool(row.get("right_panel")) in self.refresh_pending:
+                continue
             record = self.retranslations.get((row["id"], row["text_version"]))
             if record and (record["busy"] or not row["translated"]):
                 continue
@@ -1127,7 +1133,7 @@ class Engine(PerformanceIntegration, BatchTranslation):
         self.page_generation += 1
         self.lines, self.rows = [], []
         self.raw_lines, self.ignored_lines = [], []
-        self.retry_failed = False
+        self.refresh_pending.clear()
         self._publish()
         self._filter_stats(0, 0)
 
@@ -1151,9 +1157,17 @@ class Engine(PerformanceIntegration, BatchTranslation):
             # Keep visible translations, but invalidate outstanding OCR snapshots.
             self.session += 1
             self.jobs.clear()
-            self._clear_inflight()
+            self.manual_jobs.clear()
+            self.retranslations.clear()
+            self.subscribers.clear()
+            # A running single translation can still fill an empty cache entry.
+            # Batch members are session-bound and cannot be reused after refresh.
+            for key, identity in list(self.inflight_requests.items()):
+                job = self.active_requests.get(identity)
+                if job is None or job.batch_member:
+                    self._discard_inflight(key, identity)
             self.force = True
-            self.retry_failed = True
+            self.refresh_pending = {False, True} if self.divider is not None else {False}
         self.status("正在刷新识别")
 
     def snapshot(self):
@@ -1187,6 +1201,7 @@ class Engine(PerformanceIntegration, BatchTranslation):
                             row["translated"] = correction["translated"]
                             row["source"] = "人工修正·待复核" if correction["needs_review"] else "人工修正"
             self.metrics["rows_updates"] += 1
+            self.published_boxes = {row["id"]: row["box"] for row in self.rows}
             self.prune_performance()
             self.emit(self.snapshot())
 
@@ -1375,8 +1390,8 @@ class Engine(PerformanceIntegration, BatchTranslation):
                 )
             ):
                 return False
-            if retry_failed:
-                self.retry_failed = False
+            retry_failed = retry_failed or right in self.refresh_pending
+            self.refresh_pending.discard(right)
             became_visible = not self.display_ready
             self.display_ready = True
             gate = self.panel_gate if right else self.gate
@@ -1510,6 +1525,10 @@ class Engine(PerformanceIntegration, BatchTranslation):
                     row["phase"] = "正在复核识别" if verifying else ""
                     row["error"] = "" if verifying else "识别置信度低，请刷新或缩小区域"
                 frozen = bool(locked and inside(item.box, locked.panel.body))
+                # Compare to the last UI event so small scrolling steps accumulate.
+                published = self.published_boxes.get(row["id"])
+                if published and any(abs(a - b) > 2 for a, b in zip(published, item.box)):
+                    layout_changed = True
                 layout_changed |= (row.get("ruby_boxes", ()) != item.ruby_boxes
                                    or row.get("dialogue_locked", False) != frozen)
                 row.update(
@@ -1531,6 +1550,10 @@ class Engine(PerformanceIntegration, BatchTranslation):
                 if row["translated"]:
                     row.update(phase="最终译文", final_failed=False)
                 rows.append(row)
+            if retry_failed and self.online and not self.policy_error:
+                for row in rows:
+                    if not row["translated"] and row["source"] != "待确认" and row["error"]:
+                        row.update(error="", source="待翻译", phase="待翻译", final_failed=False)
             rows = other + rows if right else rows + other
             signature = [
                 (row["id"], row["text_version"], row["text"], row["low_confidence"])
@@ -1554,15 +1577,10 @@ class Engine(PerformanceIntegration, BatchTranslation):
                     False,
                 )
             self._sync_jobs()
-            if changed:
+            if changed or retry_failed or layout_changed or became_visible or old_phases != [
+                (row["id"], row.get("phase")) for row in self.rows
+            ]:
                 self._publish()
-            else:
-                if layout_changed or became_visible or old_phases != [
-                    (row["id"], row.get("phase")) for row in self.rows
-                ]:
-                    self._publish()
-                if retry_failed:
-                    self._retry_untranslated()
             effective = len(self.rows) if split else len(items)
             self._filter_stats(effective, len(self.ignored_lines) + len(manual))
             if ocr_info:
@@ -1583,22 +1601,6 @@ class Engine(PerformanceIntegration, BatchTranslation):
                 )
                 self._timings()
             return True
-
-    def _retry_untranslated(self):
-        changed = False
-        for row in self.rows:
-            if (
-                (not row["translated"])
-                and row["source"] != "待确认"
-                and self.online
-                and not self.policy_error
-                and row["key"] not in self.inflight
-            ):
-                row.update(error="", source="待翻译", final_failed=False)
-                changed = True
-        if changed:
-            self._sync_jobs()
-            self._publish()
 
     def _timings(self):
         translated = [
@@ -1681,11 +1683,13 @@ class Engine(PerformanceIntegration, BatchTranslation):
                     result, error = None, str(rejected)
             missing = context.missing_terms(result) if result else ()
             can_store = write_generation is None or write_generation == self.cache_write_generations.get(key, 0)
-            if result and not missing and store_result and can_store:
-                self._store_translation_result(key, text, result, context)
-            if (request_session is not None and request_session != self.session) or (
+            stale = (request_session is not None and request_session != self.session) or (
                 page_generation is not None and page_generation != self.page_generation
-            ):
+            )
+            if result and not missing and store_result and can_store:
+                # Old pages may populate a miss, never replace a newer translation.
+                self._store_translation_result(key, text, result, context, only_if_absent=stale)
+            if stale:
                 return
             # Associate by the current key, never by an obsolete row number or old coordinates.
             affected = False
@@ -1938,10 +1942,11 @@ class Engine(PerformanceIntegration, BatchTranslation):
         else:
             self.ocr_sequence += 1
         reason = gate.last_reason
-        if self.force and self.running and not self.retry_failed:
+        retry_failed = right in self.refresh_pending
+        if self.force and self.running and not retry_failed:
             reason = "advance" if gate.complete_body else "probe"
         self.frames.submit(FrameRequest(
-            self.session, frame, detected, self.retry_failed, reason,
+            self.session, frame, detected, retry_failed, reason,
             sampled_at=now, complete_body=gate.complete_body,
             dialogue_panel=gate.advance.panel if gate.advance else None,
             capture_version=self.capture_version, geometry=self.geometry,

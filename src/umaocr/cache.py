@@ -123,7 +123,7 @@ class TranslationCache:
                 self._remember(key, translated)
                 self.volatile[key] = (normalize(text), context)
 
-    def store(self, key, text, translated, *, context=None):
+    def store(self, key, text, translated, *, context=None, only_if_absent=False):
         if not translated.strip():
             raise ValueError("空译文不能写入缓存")
         with self.lock, self.connection:
@@ -132,10 +132,18 @@ class TranslationCache:
                         or normalize(context.text) != normalize(text)
                         or not context.base_policy_id or context.cache_epoch != self.epoch):
                     raise ValueError("新自动缓存需要当前完整依赖与策略信息")
-            self.connection.execute(
-                "INSERT OR REPLACE INTO translations(key,original,translated) VALUES(?,?,?)",
-                (key, normalize(text), translated),
-            )
+            values = (key, normalize(text), translated)
+            if only_if_absent:
+                # A late result must leave both newer metadata and memory untouched.
+                if key in self.memory or not self.connection.execute(
+                    "INSERT INTO translations(key,original,translated) VALUES(?,?,?) ON CONFLICT(key) DO NOTHING",
+                    values,
+                ).rowcount:
+                    return
+            else:
+                self.connection.execute(
+                    "INSERT OR REPLACE INTO translations(key,original,translated) VALUES(?,?,?)", values
+                )
             if key.startswith("v3:"):
                 dependencies = context.dependencies
                 self.connection.execute("INSERT OR REPLACE INTO translation_metadata VALUES(?,?,?,?,?,?,?)",

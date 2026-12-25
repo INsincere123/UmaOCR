@@ -135,6 +135,67 @@ def test_split_merge_and_page_change_create_new_ids_and_multiline_keys(engine):
     assert not ids.intersection(row["id"] for row in engine.rows)
 
 
+@pytest.mark.parametrize("evict", [False, True])
+def test_late_single_result_cannot_replace_newer_cache(engine, evict):
+    engine.set_region(Region("test", (0, 0, 640, 260), (0, 0, 640, 260)))
+    accept(engine)
+    key, old = engine.jobs.popitem(last=False)
+    engine.refresh()
+    accept(engine, retry_failed=True)
+    current = engine.jobs.pop(key)
+    for job, result in ((current, "新的翻译"), (old, "旧的翻译")):
+        if job is current:
+            engine.inflight_requests[key] = job.request_id
+        elif evict:
+            engine.cache.memory.clear()
+        engine.complete_translation(
+            key, job.text, result=result, context=job.context, request_session=job.session,
+            page_generation=job.page_generation, request_id=job.request_id,
+            write_generation=job.write_generation,
+        )
+    assert engine.rows[0]["translated"] == "新的翻译"
+    assert engine.cache.lookup(old.text, key)[0] == "新的翻译"
+    engine.cache.memory.clear()
+    assert engine.cache.lookup(old.text, key)[0] == "新的翻译"
+
+
+def test_movement_publishes_accumulated_offset_without_retranslation(engine):
+    events = []
+    engine.emit = events.append
+
+    def move(y):
+        accept(engine, [line("新しい文章", (10, y, 210, y + 30))])
+
+    move(0)
+    key, job = engine.jobs.popitem()
+    engine.complete_translation(key, job.text, result="新的文章")
+    events.clear()
+    version = engine.version
+    move(1)
+    assert not any(event["type"] == "rows" for event in events)
+    for y in range(2, 41):
+        move(y)
+    latest = [event for event in events if event["type"] == "rows"][-1]["rows"][0]
+    assert 38 <= latest["box"][1] <= 40
+    assert latest["translated"] == "新的文章"
+    assert engine.version == version and not engine.jobs
+
+
+def test_refresh_waits_for_ocr_then_retries_failure_even_if_neighbor_changes(engine):
+    engine.set_region(Region("test", (0, 0, 640, 260), (0, 0, 640, 260)))
+    accept(engine)
+    key, failed = engine.jobs.popitem(last=False)
+    engine.complete_translation(key, failed.text, error="timeout")
+    engine.refresh()
+    engine._refresh_jobs()
+    assert not engine.jobs
+    changed = grouped_lines()
+    changed[-1] = line("別の挑戦をする", changed[-1].box)
+    accept(engine, changed, retry_failed=True)
+    assert key in engine.jobs and not engine.rows[0]["error"]
+    assert len(engine.jobs) == 2
+
+
 def test_unrelated_item_change_does_not_retry_an_existing_failure(engine):
     accept(engine)
     key, job = engine.jobs.popitem(last=False)

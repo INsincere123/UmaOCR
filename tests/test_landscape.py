@@ -5,7 +5,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from umaocr.core import FrameRequest, TextLine, load_settings
+from umaocr.core import FrameRequest, Region, TextLine, load_settings
 from umaocr.engine import Engine
 from umaocr.landscape import FrameSlots, locate_divider
 
@@ -42,8 +42,23 @@ def deliver(app, request, text):
         1,
         sequence=request.sequence,
         request=request,
+        retry_failed=request.retry_failed,
         capture_version=request.capture_version,
     )
+
+
+def test_refresh_waits_for_each_side_before_scheduling(engine):
+    engine.set_region(Region("test", (0, 0, 640, 360), (0, 0, 640, 360)))
+    engine.offer_frame(engine.session, scene(), 1)
+    assert deliver(engine, engine.frames.get_nowait(), "左側の本文")
+    assert deliver(engine, engine.frames.get_nowait(), "古い右側")
+    engine.refresh()
+    engine.offer_frame(engine.session, scene(), 2)
+    assert deliver(engine, engine.frames.get_nowait(), "左側の本文")
+    engine._refresh_jobs()
+    assert [job.text for job in engine.jobs.values()] == ["左側の本文"]
+    assert deliver(engine, engine.frames.get_nowait(), "新しい右側")
+    assert {job.text for job in engine.jobs.values()} == {"左側の本文", "新しい右側"}
 
 
 def test_divider_uses_local_pixels_with_asymmetric_roi_and_no_rail():
